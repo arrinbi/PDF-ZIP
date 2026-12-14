@@ -64,6 +64,10 @@ export interface HdBatchSummary {
 
 export type SplitMode = 'range' | 'every_page' | 'select';
 
+export type PageItem =
+  | { id: string; kind: 'pdf'; sourceIndex: number } // 0-based page of the uploaded PDF
+  | { id: string; kind: 'image'; file: File; previewUrl: string };
+
 export interface SplitResultItem {
   filename: string;
   blob: Blob;

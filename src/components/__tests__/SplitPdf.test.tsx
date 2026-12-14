@@ -96,4 +96,27 @@ describe('SplitPdf Component', () => {
       expect(screen.getByText(/Individual Split Files:/i)).toBeDefined();
     });
   });
+
+  it('deletes and reorders pages separately from selection', async () => {
+    render(<SplitPdf />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [validPdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('sample.pdf')).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByTitle('Delete page 2'));
+    expect(screen.getByText('Pages (2 of 2 selected)')).toBeDefined();
+
+    // Unchecking keeps the page in the layout
+    fireEvent.click(screen.getByText('Page 1'));
+    expect(screen.getByText('Pages (1 of 2 selected)')).toBeDefined();
+
+    // The selection follows the page when it moves
+    fireEvent.click(screen.getByTitle('Move page 1 right'));
+    fireEvent.click(screen.getByText(/Split by Page Ranges/i));
+    expect(screen.getByDisplayValue('1')).toBeDefined();
+  });
 });

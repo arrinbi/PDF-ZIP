@@ -12,31 +12,52 @@ import {
   Square,
   Sparkles,
   Layers,
+  ArrowLeft,
+  ArrowRight,
+  Trash2,
+  ImagePlus,
 } from 'lucide-react';
-import type { SplitMode, SplitPdfResult } from '../types';
+import type { PageItem, SplitMode, SplitPdfResult } from '../types';
 import { getPdfPageCount, parsePageRanges, splitPdfByRanges } from '../utils/pdfSplitter';
+import { composePdf, isOriginalLayout } from '../utils/pdfComposer';
 
 // Configure pdfjs worker URL
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
 
 interface PageThumbnailProps {
   pdfFile: File;
-  pageIndex: number; // 0-based
+  pageIndex: number; // 0-based page of the uploaded PDF, -1 for an inserted image
+  pageNumber: number; // 1-based position in the current layout
+  imageUrl?: string;
   isSelected: boolean;
+  isFirst: boolean;
+  isLast: boolean;
   onToggleSelect: () => void;
+  onMove: (offset: -1 | 1) => void;
+  onInsertImage: () => void;
+  onDelete: () => void;
 }
 
 const PageThumbnail: React.FC<PageThumbnailProps> = ({
   pdfFile,
   pageIndex,
+  pageNumber,
+  imageUrl,
   isSelected,
+  isFirst,
+  isLast,
   onToggleSelect,
+  onMove,
+  onInsertImage,
+  onDelete,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderStatus, setRenderStatus] = useState<'loading' | 'rendered' | 'error'>('loading');
 
   useEffect(() => {
     let isCancelled = false;
+
+    if (imageUrl) return;
 
     async function renderThumbnail() {
       try {
@@ -73,7 +94,7 @@ const PageThumbnail: React.FC<PageThumbnailProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [pdfFile, pageIndex]);
+  }, [pdfFile, pageIndex, imageUrl]);
 
   return (
     <div
@@ -85,7 +106,7 @@ const PageThumbnail: React.FC<PageThumbnailProps> = ({
       }`}
     >
       <div className="w-full flex items-center justify-between text-xs font-bold mb-1.5 px-1">
-        <span className="text-slate-700">Page {pageIndex + 1}</span>
+        <span className="text-slate-700">Page {pageNumber}</span>
         {isSelected ? (
           <CheckSquare className="w-4 h-4 text-indigo-600 shrink-0" />
         ) : (
@@ -94,24 +115,49 @@ const PageThumbnail: React.FC<PageThumbnailProps> = ({
       </div>
 
       <div className="w-full h-32 sm:h-36 bg-slate-100/80 rounded-xl flex items-center justify-center overflow-hidden border border-slate-200/80 my-1">
-        {renderStatus === 'loading' && (
-          <div className="text-slate-400 text-xs flex flex-col items-center gap-1.5">
-            <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-            <span>Loading...</span>
-          </div>
+        {imageUrl ? (
+          <img src={imageUrl} alt={`Page ${pageNumber}`} className="max-w-full max-h-full object-contain" />
+        ) : (
+          <>
+            {renderStatus === 'loading' && (
+              <div className="text-slate-400 text-xs flex flex-col items-center gap-1.5">
+                <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                <span>Loading...</span>
+              </div>
+            )}
+            <canvas
+              ref={canvasRef}
+              className={`max-w-full max-h-full object-contain ${
+                renderStatus === 'rendered' ? 'block' : 'hidden'
+              }`}
+            />
+            {renderStatus === 'error' && (
+              <div className="text-slate-400 text-xs flex flex-col items-center gap-1">
+                <FileText className="w-6 h-6 text-slate-400" />
+                <span>Page {pageNumber}</span>
+              </div>
+            )}
+          </>
         )}
-        <canvas
-          ref={canvasRef}
-          className={`max-w-full max-h-full object-contain ${
-            renderStatus === 'rendered' ? 'block' : 'hidden'
-          }`}
-        />
-        {renderStatus === 'error' && (
-          <div className="text-slate-400 text-xs flex flex-col items-center gap-1">
-            <FileText className="w-6 h-6 text-slate-400" />
-            <span>Page {pageIndex + 1}</span>
-          </div>
-        )}
+      </div>
+
+      {/* Page Controls */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full flex items-center justify-between pt-1.5 border-t border-slate-100 cursor-default"
+      >
+        <button type="button" disabled={isFirst} onClick={() => onMove(-1)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-indigo-600 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-slate-600 cursor-pointer disabled:cursor-not-allowed transition-colors" title={`Move page ${pageNumber} left`}>
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <button type="button" onClick={onInsertImage} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-indigo-600 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-slate-600 cursor-pointer disabled:cursor-not-allowed transition-colors" title={`Insert image before page ${pageNumber}`}>
+          <ImagePlus className="w-4 h-4" />
+        </button>
+        <button type="button" onClick={onDelete} className="p-1.5 rounded-lg hover:bg-red-50 text-slate-600 hover:text-red-600 cursor-pointer transition-colors" title={`Delete page ${pageNumber}`}>
+          <Trash2 className="w-4 h-4" />
+        </button>
+        <button type="button" disabled={isLast} onClick={() => onMove(1)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-indigo-600 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-slate-600 cursor-pointer disabled:cursor-not-allowed transition-colors" title={`Move page ${pageNumber} right`}>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
@@ -122,7 +168,8 @@ export const SplitPdf: React.FC = () => {
   const [pageCount, setPageCount] = useState<number>(0);
   const [isLoadingFile, setIsLoadingFile] = useState<boolean>(false);
   const [splitMode, setSplitMode] = useState<SplitMode>('select');
-  const [selectedPages, setSelectedPages] = useState<number[]>([]); // 0-based page indices
+  const [pageItems, setPageItems] = useState<PageItem[]>([]); // pages in export order
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rangeInput, setRangeInput] = useState<string>('');
   const [outputFilename, setOutputFilename] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
@@ -131,6 +178,20 @@ export const SplitPdf: React.FC = () => {
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const insertIndexRef = useRef<number>(0);
+  const nextImageIdRef = useRef<number>(0);
+  const pageItemsRef = useRef<PageItem[]>([]);
+  pageItemsRef.current = pageItems;
+
+  // 0-based positions of the selected pages in the current layout
+  const selectedPages = pageItems.flatMap((item, i) => (selectedIds.includes(item.id) ? [i] : []));
+
+  const revokeImageUrls = (items: PageItem[]) => {
+    items.forEach((item) => item.kind === 'image' && URL.revokeObjectURL(item.previewUrl));
+  };
+
+  useEffect(() => () => revokeImageUrls(pageItemsRef.current), []);
 
   const handleFileSelect = async (file: File) => {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -148,8 +209,13 @@ export const SplitPdf: React.FC = () => {
       setPageCount(count);
 
       // Default select all pages
-      const allIndices = Array.from({ length: count }, (_, i) => i);
-      setSelectedPages(allIndices);
+      const items: PageItem[] = Array.from({ length: count }, (_, i) => ({
+        id: `pdf-${i}`,
+        kind: 'pdf',
+        sourceIndex: i,
+      }));
+      setPageItems(items);
+      setSelectedIds(items.map((item) => item.id));
       setRangeInput(count === 1 ? '1' : `1-${count}`);
 
       const cleanName = file.name.replace(/\.pdf$/i, '');
@@ -170,32 +236,75 @@ export const SplitPdf: React.FC = () => {
     }
   };
 
-  const togglePageSelect = (pageIndex: number) => {
-    setSelectedPages((prev) => {
-      const exists = prev.includes(pageIndex);
-      const updated = exists ? prev.filter((p) => p !== pageIndex) : [...prev, pageIndex].sort((a, b) => a - b);
+  // Keeps the range input text in step with the selection
+  const applyLayout = (items: PageItem[], ids: string[]) => {
+    setPageItems(items);
+    setSelectedIds(ids);
 
-      // Update range input text representation
-      if (updated.length > 0) {
-        const pageNums = updated.map((p) => p + 1);
-        setRangeInput(pageNums.join(', '));
-      } else {
-        setRangeInput('');
-      }
+    const pageNums = items.flatMap((item, i) => (ids.includes(item.id) ? [i + 1] : []));
+    if (pageNums.length > 1 && pageNums.length === items.length) {
+      setRangeInput(`1-${items.length}`);
+    } else {
+      setRangeInput(pageNums.join(', '));
+    }
+  };
 
-      return updated;
-    });
+  const togglePageSelect = (id: string) => {
+    const updated = selectedIds.includes(id) ? selectedIds.filter((s) => s !== id) : [...selectedIds, id];
+    setSelectedIds(updated);
+
+    // Update range input text representation
+    const pageNums = pageItems.flatMap((item, i) => (updated.includes(item.id) ? [i + 1] : []));
+    setRangeInput(pageNums.join(', '));
   };
 
   const handleSelectAll = () => {
-    const allIndices = Array.from({ length: pageCount }, (_, i) => i);
-    setSelectedPages(allIndices);
-    setRangeInput(pageCount === 1 ? '1' : `1-${pageCount}`);
+    applyLayout(pageItems, pageItems.map((item) => item.id));
   };
 
   const handleDeselectAll = () => {
-    setSelectedPages([]);
-    setRangeInput('');
+    applyLayout(pageItems, []);
+  };
+
+  const movePage = (index: number, offset: -1 | 1) => {
+    const items = [...pageItems];
+    [items[index], items[index + offset]] = [items[index + offset], items[index]];
+    applyLayout(items, selectedIds);
+  };
+
+  const deletePage = (id: string) => {
+    revokeImageUrls(pageItems.filter((item) => item.id === id));
+    applyLayout(
+      pageItems.filter((item) => item.id !== id),
+      selectedIds.filter((s) => s !== id)
+    );
+  };
+
+  const openImagePicker = (insertIndex: number) => {
+    insertIndexRef.current = insertIndex;
+    imageInputRef.current?.click();
+  };
+
+  const handleImagesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = ''; // allow picking the same file again
+    const images = files.filter(
+      (file) => /^image\/(jpeg|png|webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)
+    );
+    setErrorMessage(images.length < files.length ? 'Only JPG, JPEG, PNG, and WEBP images can be inserted.' : null);
+    if (images.length === 0) return;
+
+    const added: PageItem[] = images.map((file) => ({
+      id: `image-${nextImageIdRef.current++}`,
+      kind: 'image',
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    const items = [...pageItems];
+    items.splice(insertIndexRef.current, 0, ...added);
+
+    // New pages start out selected, like the pages of a freshly loaded PDF
+    applyLayout(items, [...selectedIds, ...added.map((item) => item.id)]);
   };
 
   const handleSplit = async () => {
@@ -205,13 +314,18 @@ export const SplitPdf: React.FC = () => {
     setErrorMessage(null);
 
     try {
+      const totalPages = pageItems.length;
+      if (totalPages === 0) {
+        throw new Error('There are no pages to export. Add an image or choose another file.');
+      }
+
       let rangesToSplit: number[][] = [];
 
       if (splitMode === 'every_page') {
         // Split every single page into individual PDF
-        rangesToSplit = Array.from({ length: pageCount }, (_, i) => [i]);
+        rangesToSplit = Array.from({ length: totalPages }, (_, i) => [i]);
       } else if (splitMode === 'range') {
-        rangesToSplit = parsePageRanges(rangeInput, pageCount);
+        rangesToSplit = parsePageRanges(rangeInput, totalPages);
       } else {
         // 'select' mode: extract selected pages as single PDF or individual pages
         if (selectedPages.length === 0) {
@@ -220,7 +334,12 @@ export const SplitPdf: React.FC = () => {
         rangesToSplit = [selectedPages];
       }
 
-      const result = await splitPdfByRanges(selectedFile, rangesToSplit, outputFilename || 'split_pdf');
+      // Rebuild the PDF only when pages were added, removed, or reordered
+      const source = isOriginalLayout(pageItems, pageCount)
+        ? selectedFile
+        : await composePdf(selectedFile, pageItems);
+
+      const result = await splitPdfByRanges(source, rangesToSplit, outputFilename || 'split_pdf');
       setSplitResult(result);
     } catch (err: any) {
       console.error(err);
@@ -233,7 +352,9 @@ export const SplitPdf: React.FC = () => {
   const handleReset = () => {
     setSelectedFile(null);
     setPageCount(0);
-    setSelectedPages([]);
+    revokeImageUrls(pageItems);
+    setPageItems([]);
+    setSelectedIds([]);
     setRangeInput('');
     setOutputFilename('');
     setSplitResult(null);
@@ -406,7 +527,7 @@ export const SplitPdf: React.FC = () => {
                   {selectedFile.name}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {formatBytes(selectedFile.size)} • {pageCount} page{pageCount > 1 ? 's' : ''}
+                  {formatBytes(selectedFile.size)} • {pageItems.length} page{pageItems.length > 1 ? 's' : ''}
                 </p>
               </div>
             </div>
@@ -486,7 +607,7 @@ export const SplitPdf: React.FC = () => {
                     type="text"
                     value={rangeInput}
                     onChange={(e) => setRangeInput(e.target.value)}
-                    placeholder={`e.g. 1-2, 3-${pageCount}`}
+                    placeholder={`e.g. 1-2, 3-${pageItems.length}`}
                     className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-hidden bg-slate-50/50 focus:bg-white text-slate-900 font-medium"
                   />
                   <p className="text-[10px] text-slate-400 mt-1 font-medium">
@@ -512,9 +633,9 @@ export const SplitPdf: React.FC = () => {
 
           {/* Pages Grid Header & Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs font-bold text-slate-800">
-                Pages ({selectedPages.length} of {pageCount} selected)
+                Pages ({selectedPages.length} of {pageItems.length} selected)
               </span>
               <button
                 type="button"
@@ -531,6 +652,22 @@ export const SplitPdf: React.FC = () => {
               >
                 Deselect All
               </button>
+              <span className="text-slate-300">•</span>
+              <button
+                type="button"
+                onClick={() => openImagePicker(pageItems.length)}
+                className="text-xs text-indigo-600 hover:text-indigo-800 font-bold cursor-pointer"
+              >
+                Add Image
+              </button>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                multiple
+                onChange={handleImagesSelected}
+                className="hidden"
+              />
             </div>
 
             <button
@@ -549,13 +686,20 @@ export const SplitPdf: React.FC = () => {
 
           {/* Page Cards Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3.5">
-            {Array.from({ length: pageCount }, (_, idx) => (
+            {pageItems.map((item, idx) => (
               <PageThumbnail
-                key={idx}
+                key={item.id}
                 pdfFile={selectedFile}
-                pageIndex={idx}
-                isSelected={selectedPages.includes(idx)}
-                onToggleSelect={() => togglePageSelect(idx)}
+                pageIndex={item.kind === 'pdf' ? item.sourceIndex : -1}
+                pageNumber={idx + 1}
+                imageUrl={item.kind === 'image' ? item.previewUrl : undefined}
+                isSelected={selectedIds.includes(item.id)}
+                isFirst={idx === 0}
+                isLast={idx === pageItems.length - 1}
+                onToggleSelect={() => togglePageSelect(item.id)}
+                onMove={(offset) => movePage(idx, offset)}
+                onInsertImage={() => openImagePicker(idx)}
+                onDelete={() => deletePage(item.id)}
               />
             ))}
           </div>
